@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         RugPlay Market Analyzer - Enhanced v2.0
+// @name         RugPlay Market Analyzer - Enhanced v2.0 Fixed
 // @namespace    http://tampermonkey.net/
-// @version      2.0
-// @description  Advanced market analysis tool for RugPlay with modern UI, comprehensive analysis and enhanced security metrics
+// @version      2.0.1
+// @description  Advanced market analysis tool for RugPlay with modern UI, comprehensive analysis and enhanced security metrics - Fixed Delete Button
 // @author       seltonmt012
 // @match        https://rugplay.com/*
 // @grant        GM_setValue
@@ -53,17 +53,25 @@
 
     const deleteTransaction = (symbol, transactionId) => {
         try {
+            console.log(`🗑️ Deleting transaction: ${symbol}, ${transactionId}`);
             const portfolio = getPortfolio();
-            if (!portfolio[symbol] || !portfolio[symbol].transactions) return false;
+            if (!portfolio[symbol] || !portfolio[symbol].transactions) {
+                console.error('No transactions found for symbol:', symbol);
+                return false;
+            }
 
             const transactionIndex = portfolio[symbol].transactions.findIndex(tx => tx.id === transactionId);
-            if (transactionIndex === -1) return false;
+            if (transactionIndex === -1) {
+                console.error('Transaction not found:', transactionId);
+                return false;
+            }
 
             portfolio[symbol].transactions.splice(transactionIndex, 1);
             if (portfolio[symbol].transactions.length === 0) {
                 delete portfolio[symbol];
             }
             savePortfolio(portfolio);
+            console.log('✅ Transaction deleted successfully');
             return true;
         } catch (error) {
             console.error('Error deleting transaction:', error);
@@ -528,7 +536,7 @@
     const addStyles = () => {
         GM_addStyle(`
             @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-            
+
             .rp-analyzer {
                 position: fixed;
                 top: 20px;
@@ -766,13 +774,20 @@
                 box-shadow: 0 4px 15px rgba(0, 212, 255, 0.3);
             }
 
+            .rp-analyzer-button:disabled {
+                opacity: 0.6;
+                cursor: not-allowed;
+                transform: none;
+            }
+
             .rp-analyzer-button.rp-delete {
                 background: linear-gradient(135deg, #ff4757, #ff3742);
                 padding: 6px 12px;
                 font-size: 12px;
+                color: #fff;
             }
 
-            .rp-analyzer-button.rp-delete:hover {
+            .rp-analyzer-button.rp-delete:hover:not(:disabled) {
                 box-shadow: 0 4px 15px rgba(255, 71, 87, 0.3);
             }
 
@@ -936,16 +951,18 @@
                 width: 100%;
                 border-collapse: collapse;
                 margin-top: 16px;
-                font-size: 14px;
+                font-size: 13px;
                 background: rgba(255, 255, 255, 0.02);
                 border-radius: 8px;
                 overflow: hidden;
             }
 
             .rp-transaction-table th, .rp-transaction-table td {
-                padding: 12px;
+                padding: 10px 8px;
                 text-align: left;
                 border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+                word-wrap: break-word;
+                max-width: 0;
             }
 
             .rp-transaction-table th {
@@ -953,12 +970,54 @@
                 color: #00d4ff;
                 font-weight: 600;
                 text-transform: uppercase;
-                font-size: 12px;
+                font-size: 11px;
                 letter-spacing: 0.5px;
+                white-space: nowrap;
             }
+
+            .rp-transaction-table td {
+                font-size: 12px;
+            }
+
+            .rp-transaction-table th:nth-child(1) { width: 15%; } /* Date */
+            .rp-transaction-table th:nth-child(2) { width: 12%; } /* Coin */
+            .rp-transaction-table th:nth-child(3) { width: 8%; }  /* Type */
+            .rp-transaction-table th:nth-child(4) { width: 15%; } /* Quantity */
+            .rp-transaction-table th:nth-child(5) { width: 12%; } /* Price */
+            .rp-transaction-table th:nth-child(6) { width: 15%; } /* Total */
+            .rp-transaction-table th:nth-child(7) { width: 23%; } /* Actions */
 
             .rp-transaction-table tr:hover {
                 background: rgba(255, 255, 255, 0.03);
+            }
+
+            .rp-transaction-date {
+                font-size: 11px;
+                color: rgba(255, 255, 255, 0.8);
+            }
+
+            .rp-transaction-coin {
+                font-weight: 600;
+                color: #00d4ff;
+            }
+
+            .rp-transaction-type {
+                font-weight: 600;
+                text-transform: uppercase;
+                font-size: 11px;
+                padding: 2px 6px;
+                border-radius: 4px;
+                display: inline-block;
+            }
+
+            .rp-transaction-type.buy {
+                background: rgba(0, 255, 136, 0.2);
+                color: #00ff88;
+            }
+
+            .rp-transaction-type.sell {
+                background: rgba(255, 107, 107, 0.2);
+                color: #ff6b6b;
             }
 
             .rp-modal-backdrop {
@@ -1056,11 +1115,11 @@
                     right: 2.5%;
                     max-height: 85vh;
                 }
-                
+
                 .rp-score-card {
                     grid-template-columns: repeat(2, 1fr);
                 }
-                
+
                 .rp-metric-grid {
                     grid-template-columns: 1fr;
                 }
@@ -1332,7 +1391,9 @@
                         <td>${formatPrice(holdings.avgPrice)}</td>
                         <td>${formatNumberWithCommas(costBasis.toFixed(2))}</td>
                         <td>
-                            <button class="rp-analyzer-button" onclick="viewCoin('${symbol}')">
+                            <button class="rp-analyzer-button rp-analyze-btn"
+                                    data-symbol="${symbol}"
+                                    style="padding: 6px 12px; font-size: 12px;">
                                 🔍 Analyze
                             </button>
                         </td>
@@ -1349,17 +1410,23 @@
 
         content.innerHTML = portfolioHTML;
 
-        // Add global function for viewing coins
-        window.viewCoin = (symbol) => {
-            currentCoin = symbol;
-            document.querySelector('[data-tab="analysis"]').click();
-        };
+        // Setup event listeners for analyze buttons
+        setTimeout(() => {
+            document.querySelectorAll('.rp-analyze-btn').forEach(button => {
+                button.addEventListener('click', function() {
+                    const symbol = this.getAttribute('data-symbol');
+                    console.log('🔍 Analyze button clicked for:', symbol);
+                    currentCoin = symbol;
+                    document.querySelector('[data-tab="analysis"]').click();
+                });
+            });
+        }, 100);
     };
 
     const updateTransactionsTab = () => {
         const content = document.getElementById('rp-analyzer-content');
         const portfolio = getPortfolio();
-        
+
         let allTransactions = [];
         Object.keys(portfolio).forEach(symbol => {
             if (portfolio[symbol].transactions) {
@@ -1392,12 +1459,12 @@
         content.innerHTML = `
             <div class="rp-analyzer-section">
                 <div class="rp-analyzer-section-title">📝 Transaction History</div>
-                
+
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                     <div>Total: <strong>${allTransactions.length}</strong> transactions</div>
                     <div style="display: flex; gap: 8px;">
-                        <button class="rp-analyzer-button" onclick="exportTransactions()">📤 Export</button>
-                        <button class="rp-analyzer-button" onclick="showImportModal()">📥 Import</button>
+                        <button class="rp-analyzer-button rp-export-btn">📤 Export</button>
+                        <button class="rp-analyzer-button rp-import-btn">📥 Import</button>
                     </div>
                 </div>
 
@@ -1416,14 +1483,20 @@
                     <tbody>
                         ${currentTransactions.map(tx => `
                             <tr>
-                                <td>${formatDate(tx.date)}</td>
-                                <td><strong>${tx.symbol}</strong></td>
-                                <td><span class="rp-${tx.type === 'buy' ? 'positive' : 'negative'}">${tx.type.toUpperCase()}</span></td>
+                                <td class="rp-transaction-date">${formatDateShort(tx.date)}</td>
+                                <td class="rp-transaction-coin">${tx.symbol}</td>
+                                <td>
+                                    <span class="rp-transaction-type ${tx.type}">
+                                        ${tx.type.toUpperCase()}
+                                    </span>
+                                </td>
                                 <td>${formatNumberWithCommas(Math.abs(tx.quantity).toFixed(6))}</td>
                                 <td>${formatPrice(tx.price)}</td>
                                 <td>${formatNumberWithCommas((Math.abs(tx.quantity) * tx.price).toFixed(2))}</td>
                                 <td>
-                                    <button class="rp-analyzer-button rp-delete" onclick="deleteTransactionConfirm('${tx.symbol}', '${tx.id}')">
+                                    <button class="rp-analyzer-button rp-delete rp-delete-tx-btn" 
+                                            data-symbol="${tx.symbol}" 
+                                            data-txid="${tx.id}">
                                         🗑️ Delete
                                     </button>
                                 </td>
@@ -1434,139 +1507,243 @@
 
                 ${totalPages > 1 ? `
                     <div style="display: flex; justify-content: center; gap: 8px; margin-top: 16px;">
-                        ${currentPage > 1 ? `<button class="rp-analyzer-button" onclick="changePage(${currentPage - 1})">❮ Prev</button>` : ''}
+                        ${currentPage > 1 ? `<button class="rp-analyzer-button rp-prev-page-btn">❮ Prev</button>` : ''}
                         <span style="display: flex; align-items: center; padding: 0 16px;">
                             Page ${currentPage} of ${totalPages}
                         </span>
-                        ${currentPage < totalPages ? `<button class="rp-analyzer-button" onclick="changePage(${currentPage + 1})">Next ❯</button>` : ''}
+                        ${currentPage < totalPages ? `<button class="rp-analyzer-button rp-next-page-btn">Next ❯</button>` : ''}
                     </div>
                 ` : ''}
             </div>
         `;
 
-        // Add global functions
-        window.changePage = (page) => {
-            transactionsCurrentPage = page;
-            updateTransactionsTab();
-        };
-
-        window.deleteTransactionConfirm = (symbol, txId) => {
-            showConfirmModal(
-                '🗑️ Delete Transaction',
-                `Are you sure you want to delete this ${symbol} transaction?`,
-                () => {
-                    if (deleteTransaction(symbol, txId)) {
-                        showNotification('Transaction deleted successfully', 'success');
-                        updateTransactionsTab();
-                    } else {
-                        showNotification('Failed to delete transaction', 'error');
+        // CRITICAL: Setup delete button event listeners IMMEDIATELY
+        setTimeout(() => {
+            console.log('🔧 Setting up transaction delete button listeners...');
+            
+            // Delete transaction buttons
+            document.querySelectorAll('.rp-delete-tx-btn').forEach((button, index) => {
+                const symbol = button.getAttribute('data-symbol');
+                const txId = button.getAttribute('data-txid');
+                
+                console.log(`🗑️ Setting up delete button ${index + 1}: ${symbol} - ${txId}`);
+                
+                button.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    console.log(`🗑️ DELETE CLICKED! Symbol: ${symbol}, TxId: ${txId}`);
+                    
+                    // Immediate visual feedback
+                    const originalHTML = this.innerHTML;
+                    this.innerHTML = '⏳ Deleting...';
+                    this.disabled = true;
+                    this.style.background = 'linear-gradient(135deg, #ffa500, #ff8c00)';
+                    
+                    try {
+                        const success = deleteTransaction(symbol, txId);
+                        
+                        if (success) {
+                            console.log('✅ Transaction deleted successfully');
+                            showNotification(`✅ ${symbol} transaction deleted!`, 'success');
+                            
+                            // Smooth row removal
+                            const row = this.closest('tr');
+                            if (row) {
+                                row.style.transition = 'all 0.5s ease';
+                                row.style.background = 'rgba(255, 71, 87, 0.3)';
+                                row.style.transform = 'scale(0.95)';
+                                row.style.opacity = '0.5';
+                                
+                                setTimeout(() => {
+                                    updateTransactionsTab(); // Refresh the entire tab
+                                }, 500);
+                            } else {
+                                updateTransactionsTab();
+                            }
+                        } else {
+                            console.error('❌ Delete failed');
+                            showNotification('❌ Failed to delete transaction', 'error');
+                            this.innerHTML = originalHTML;
+                            this.disabled = false;
+                            this.style.background = 'linear-gradient(135deg, #ff4757, #ff3742)';
+                        }
+                    } catch (error) {
+                        console.error('❌ Delete error:', error);
+                        showNotification('❌ Error deleting transaction', 'error');
+                        this.innerHTML = originalHTML;
+                        this.disabled = false;
+                        this.style.background = 'linear-gradient(135deg, #ff4757, #ff3742)';
                     }
-                }
-            );
-        };
+                });
+                
+                console.log(`✅ Delete button ${index + 1} listener set successfully`);
+            });
+
+            // Export button
+            const exportBtn = document.querySelector('.rp-export-btn');
+            if (exportBtn) {
+                exportBtn.addEventListener('click', () => {
+                    console.log('📤 Export button clicked');
+                    exportTransactions();
+                });
+            }
+
+            // Import button
+            const importBtn = document.querySelector('.rp-import-btn');
+            if (importBtn) {
+                importBtn.addEventListener('click', () => {
+                    console.log('📥 Import button clicked');
+                    showImportModal();
+                });
+            }
+
+            // Pagination buttons
+            const prevBtn = document.querySelector('.rp-prev-page-btn');
+            if (prevBtn) {
+                prevBtn.addEventListener('click', () => {
+                    transactionsCurrentPage = Math.max(1, currentPage - 1);
+                    updateTransactionsTab();
+                });
+            }
+
+            const nextBtn = document.querySelector('.rp-next-page-btn');
+            if (nextBtn) {
+                nextBtn.addEventListener('click', () => {
+                    transactionsCurrentPage = Math.min(totalPages, currentPage + 1);
+                    updateTransactionsTab();
+                });
+            }
+
+            console.log('✅ All transaction tab event listeners setup complete');
+        }, 100);
     };
 
     const updateSearchTab = () => {
         const content = document.getElementById('rp-analyzer-content');
-        
+
         content.innerHTML = `
             <div class="rp-analyzer-section">
                 <div class="rp-analyzer-section-title">🔎 Search Coins</div>
                 <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-                    <input type="text" class="rp-analyzer-input" id="rp-search-input" 
+                    <input type="text" class="rp-analyzer-input rp-search-input"
                            placeholder="Enter coin name or symbol..." style="margin-bottom: 0; flex: 1;">
-                    <button class="rp-analyzer-button" onclick="performSearch()">🔍 Search</button>
+                    <button class="rp-analyzer-button rp-search-btn">🔍 Search</button>
                 </div>
             </div>
-            <div id="rp-search-results"></div>
+            <div class="rp-search-results"></div>
         `;
 
-        document.getElementById('rp-search-input').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') performSearch();
-        });
-
-        window.performSearch = async () => {
-            const searchTerm = document.getElementById('rp-search-input').value.trim();
-            if (!searchTerm) {
-                showNotification('Please enter a search term', 'error');
-                return;
-            }
-
-            const resultsContainer = document.getElementById('rp-search-results');
-            resultsContainer.innerHTML = `
-                <div style="text-align: center; padding: 40px;">
-                    <div class="rp-loading"></div>
-                    <p style="margin-top: 16px;">Searching for "${searchTerm}"...</p>
-                </div>
-            `;
-
-            try {
-                const results = await searchCoins(searchTerm);
-                
-                if (!results.coins || results.coins.length === 0) {
-                    resultsContainer.innerHTML = `
-                        <div class="rp-empty-state">
-                            <div class="rp-empty-state-icon">❌</div>
-                            <h3>No Results Found</h3>
-                            <p>No coins found matching "${searchTerm}"</p>
-                        </div>
-                    `;
+        // Setup search functionality
+        setTimeout(() => {
+            const searchInput = document.querySelector('.rp-search-input');
+            const searchBtn = document.querySelector('.rp-search-btn');
+            
+            const performSearch = async () => {
+                const searchTerm = searchInput.value.trim();
+                if (!searchTerm) {
+                    showNotification('Please enter a search term', 'error');
                     return;
                 }
 
+                const resultsContainer = document.querySelector('.rp-search-results');
                 resultsContainer.innerHTML = `
-                    <div class="rp-analyzer-section">
-                        <div class="rp-analyzer-section-title">📊 Search Results (${results.coins.length})</div>
-                        <table class="rp-transaction-table">
-                            <thead>
-                                <tr>
-                                    <th>Coin</th>
-                                    <th>Price</th>
-                                    <th>24h Change</th>
-                                    <th>Market Cap</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${results.coins.map(coin => {
-                                    const changePercent = ((coin.change24h / (coin.currentPrice - coin.change24h)) * 100).toFixed(2);
-                                    const direction = changePercent >= 0 ? 'positive' : 'negative';
-                                    return `
-                                        <tr>
-                                            <td><strong>${coin.name}</strong><br><small>${coin.symbol}</small></td>
-                                            <td>${formatPrice(coin.currentPrice)}</td>
-                                            <td class="rp-${direction}">
-                                                ${changePercent >= 0 ? '+' : ''}${changePercent}%
-                                            </td>
-                                            <td>${formatNumber(coin.marketCap)}</td>
-                                            <td>
-                                                <button class="rp-analyzer-button" onclick="analyzeCoin('${coin.symbol}')">
-                                                    🔍 Analyze
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    `;
-                                }).join('')}
-                            </tbody>
-                        </table>
+                    <div style="text-align: center; padding: 40px;">
+                        <div class="rp-loading"></div>
+                        <p style="margin-top: 16px;">Searching for "${searchTerm}"...</p>
                     </div>
                 `;
 
-                window.analyzeCoin = (symbol) => {
-                    currentCoin = symbol;
-                    document.querySelector('[data-tab="analysis"]').click();
-                };
+                try {
+                    const results = await searchCoins(searchTerm);
 
-            } catch (error) {
-                resultsContainer.innerHTML = `
-                    <div class="rp-analyzer-section">
-                        <div class="rp-analyzer-section-title">❌ Error</div>
-                        <p style="color: #ff6b6b;">Error searching: ${error}</p>
-                        <button class="rp-analyzer-button" onclick="performSearch()">🔄 Retry</button>
-                    </div>
-                `;
-            }
-        };
+                    if (!results.coins || results.coins.length === 0) {
+                        resultsContainer.innerHTML = `
+                            <div class="rp-empty-state">
+                                <div class="rp-empty-state-icon">❌</div>
+                                <h3>No Results Found</h3>
+                                <p>No coins found matching "${searchTerm}"</p>
+                            </div>
+                        `;
+                        return;
+                    }
+
+                    resultsContainer.innerHTML = `
+                        <div class="rp-analyzer-section">
+                            <div class="rp-analyzer-section-title">📊 Search Results (${results.coins.length})</div>
+                            <table class="rp-transaction-table">
+                                <thead>
+                                    <tr>
+                                        <th>Coin</th>
+                                        <th>Price</th>
+                                        <th>24h Change</th>
+                                        <th>Market Cap</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${results.coins.map(coin => {
+                                        const changePercent = ((coin.change24h / (coin.currentPrice - coin.change24h)) * 100).toFixed(2);
+                                        const direction = changePercent >= 0 ? 'positive' : 'negative';
+                                        return `
+                                            <tr>
+                                                <td><strong>${coin.name}</strong><br><small>${coin.symbol}</small></td>
+                                                <td>${formatPrice(coin.currentPrice)}</td>
+                                                <td class="rp-${direction}">
+                                                    ${changePercent >= 0 ? '+' : ''}${changePercent}%
+                                                </td>
+                                                <td>${formatNumber(coin.marketCap)}</td>
+                                                <td>
+                                                    <button class="rp-analyzer-button rp-analyze-search-btn"
+                                                            data-symbol="${coin.symbol}">
+                                                        🔍 Analyze
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+
+                    // Setup analyze buttons for search results
+                    setTimeout(() => {
+                        document.querySelectorAll('.rp-analyze-search-btn').forEach(button => {
+                            button.addEventListener('click', function() {
+                                const symbol = this.getAttribute('data-symbol');
+                                console.log('🔍 Search analyze button clicked for:', symbol);
+                                currentCoin = symbol;
+                                document.querySelector('[data-tab="analysis"]').click();
+                            });
+                        });
+                    }, 100);
+
+                } catch (error) {
+                    resultsContainer.innerHTML = `
+                        <div class="rp-analyzer-section">
+                            <div class="rp-analyzer-section-title">❌ Error</div>
+                            <p style="color: #ff6b6b;">Error searching: ${error}</p>
+                            <button class="rp-analyzer-button rp-retry-search-btn">🔄 Retry</button>
+                        </div>
+                    `;
+                    
+                    // Setup retry button
+                    setTimeout(() => {
+                        const retryBtn = document.querySelector('.rp-retry-search-btn');
+                        if (retryBtn) {
+                            retryBtn.addEventListener('click', performSearch);
+                        }
+                    }, 100);
+                }
+            };
+
+            // Setup search events
+            searchBtn.addEventListener('click', performSearch);
+            searchInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') performSearch();
+            });
+        }, 100);
     };
 
     const updateSettingsTab = () => {
@@ -1579,15 +1756,15 @@
                 <p style="margin-bottom: 16px; color: rgba(255, 255, 255, 0.8);">
                     Enter your RugPlay API key to access comprehensive market data
                 </p>
-                
+
                 <div style="position: relative;">
-                    <input type="password" class="rp-analyzer-input" id="rp-api-key"
+                    <input type="password" class="rp-analyzer-input rp-api-key-input"
                            value="${apiKey}" placeholder="Enter your RugPlay API key...">
-                    <button class="rp-analyzer-button" id="rp-toggle-key-visibility" 
+                    <button class="rp-analyzer-button rp-toggle-key-btn"
                             style="position: absolute; right: 8px; top: 8px; padding: 8px;">👁️</button>
                 </div>
-                
-                <button class="rp-analyzer-button" onclick="saveApiKey()">💾 Save API Key</button>
+
+                <button class="rp-analyzer-button rp-save-api-btn">💾 Save API Key</button>
             </div>
 
             <div class="rp-analyzer-section">
@@ -1595,11 +1772,11 @@
                 <p style="margin-bottom: 16px; color: rgba(255, 255, 255, 0.8);">
                     Backup and restore your portfolio data
                 </p>
-                
+
                 <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-                    <button class="rp-analyzer-button" onclick="exportTransactions()">📤 Export Portfolio</button>
-                    <button class="rp-analyzer-button" onclick="showImportModal()">📥 Import Portfolio</button>
-                    <button class="rp-analyzer-button rp-delete" onclick="clearPortfolioConfirm()">🗑️ Clear All Data</button>
+                    <button class="rp-analyzer-button rp-export-portfolio-btn">📤 Export Portfolio</button>
+                    <button class="rp-analyzer-button rp-import-portfolio-btn">📥 Import Portfolio</button>
+                    <button class="rp-analyzer-button rp-delete rp-clear-portfolio-btn">🗑️ Clear All Data</button>
                 </div>
             </div>
 
@@ -1608,7 +1785,7 @@
                 <div class="rp-metric-grid">
                     <div class="rp-metric-item">
                         <div class="rp-metric-title">Version</div>
-                        <div class="rp-metric-value">2.0 Enhanced</div>
+                        <div class="rp-metric-value">2.0.1 Fixed</div>
                     </div>
                     <div class="rp-metric-item">
                         <div class="rp-metric-title">Author</div>
@@ -1626,43 +1803,85 @@
             </div>
         `;
 
-        // Event listeners
-        document.getElementById('rp-toggle-key-visibility').addEventListener('click', () => {
-            const input = document.getElementById('rp-api-key');
-            const button = document.getElementById('rp-toggle-key-visibility');
-            if (input.type === 'password') {
-                input.type = 'text';
-                button.textContent = '🔒';
-            } else {
-                input.type = 'password';
-                button.textContent = '👁️';
+        // Setup settings event listeners
+        setTimeout(() => {
+            // API key visibility toggle
+            const toggleKeyBtn = document.querySelector('.rp-toggle-key-btn');
+            const apiKeyInput = document.querySelector('.rp-api-key-input');
+            
+            if (toggleKeyBtn && apiKeyInput) {
+                toggleKeyBtn.addEventListener('click', () => {
+                    if (apiKeyInput.type === 'password') {
+                        apiKeyInput.type = 'text';
+                        toggleKeyBtn.textContent = '🔒';
+                    } else {
+                        apiKeyInput.type = 'password';
+                        toggleKeyBtn.textContent = '👁️';
+                    }
+                });
             }
-        });
 
-        window.saveApiKey = () => {
-            const key = document.getElementById('rp-api-key').value.trim();
-            if (!key) {
-                showNotification('API key cannot be empty', 'error');
-                return;
+            // Save API key
+            const saveApiBtn = document.querySelector('.rp-save-api-btn');
+            if (saveApiBtn) {
+                saveApiBtn.addEventListener('click', () => {
+                    const key = apiKeyInput.value.trim();
+                    if (!key) {
+                        showNotification('❌ API key cannot be empty', 'error');
+                        return;
+                    }
+                    
+                    saveApiKey(key);
+                    showNotification('✅ API key saved successfully', 'success');
+                    
+                    setTimeout(() => {
+                        document.querySelector('[data-tab="analysis"]').click();
+                    }, 1000);
+                });
             }
-            saveApiKey(key);
-            showNotification('API key saved successfully', 'success');
-            setTimeout(() => {
-                document.querySelector('[data-tab="analysis"]').click();
-            }, 1000);
-        };
 
-        window.clearPortfolioConfirm = () => {
-            showConfirmModal(
-                '🗑️ Clear All Data',
-                'This will permanently delete all your portfolio data and transactions. This action cannot be undone.',
-                () => {
-                    savePortfolio({});
-                    showNotification('Portfolio data cleared successfully', 'success');
-                    updatePortfolioTab();
-                }
-            );
-        };
+            // Export portfolio
+            const exportPortfolioBtn = document.querySelector('.rp-export-portfolio-btn');
+            if (exportPortfolioBtn) {
+                exportPortfolioBtn.addEventListener('click', () => {
+                    exportTransactions();
+                });
+            }
+
+            // Import portfolio
+            const importPortfolioBtn = document.querySelector('.rp-import-portfolio-btn');
+            if (importPortfolioBtn) {
+                importPortfolioBtn.addEventListener('click', () => {
+                    showImportModal();
+                });
+            }
+
+            // Clear portfolio
+            const clearPortfolioBtn = document.querySelector('.rp-clear-portfolio-btn');
+            if (clearPortfolioBtn) {
+                clearPortfolioBtn.addEventListener('click', () => {
+                    showConfirmModal(
+                        '🗑️ Clear All Data',
+                        'This will permanently delete all your portfolio data and transactions. This action cannot be undone.',
+                        () => {
+                            try {
+                                savePortfolio({});
+                                showNotification('✅ Portfolio data cleared successfully', 'success');
+                                
+                                // Update UI if we're on portfolio tab
+                                const activeTab = document.querySelector('.rp-analyzer-tab.active');
+                                if (activeTab && activeTab.dataset.tab === 'portfolio') {
+                                    setTimeout(() => updatePortfolioTab(), 500);
+                                }
+                            } catch (error) {
+                                console.error('❌ Error clearing portfolio:', error);
+                                showNotification('❌ Error clearing portfolio', 'error');
+                            }
+                        }
+                    );
+                });
+            }
+        }, 100);
     };
 
     // ===========================
@@ -1775,7 +1994,7 @@
                     <div class="rp-risk-title">🛡️ Security Analysis - ${securityAnalysis.level}</div>
                     <div style="margin-bottom: 16px;">
                         <div class="rp-progress-bar">
-                            <div class="rp-progress-fill rp-progress-${getScoreClass(securityAnalysis.securityScore)}" 
+                            <div class="rp-progress-fill rp-progress-${getScoreClass(securityAnalysis.securityScore)}"
                                  style="width: ${securityAnalysis.securityScore}%"></div>
                         </div>
                         <div style="text-align: center; margin-top: 8px; font-weight: 600;">
@@ -1796,7 +2015,7 @@
                 <div class="rp-analyzer-section">
                     <div class="rp-analyzer-section-title">⚡ Activity Analysis - ${activityAnalysis.level}</div>
                     <div class="rp-progress-bar">
-                        <div class="rp-progress-fill rp-progress-${getScoreClass(activityAnalysis.activityScore)}" 
+                        <div class="rp-progress-fill rp-progress-${getScoreClass(activityAnalysis.activityScore)}"
                              style="width: ${activityAnalysis.activityScore}%"></div>
                     </div>
                     <div class="rp-metric-grid" style="margin-top: 16px;">
@@ -1816,7 +2035,7 @@
                 <div class="rp-analyzer-section">
                     <div class="rp-analyzer-section-title">💰 Profitability Analysis - ${profitAnalysis.level}</div>
                     <div class="rp-progress-bar">
-                        <div class="rp-progress-fill rp-progress-${getProfitClass(profitAnalysis.level)}" 
+                        <div class="rp-progress-fill rp-progress-${getProfitClass(profitAnalysis.level)}"
                              style="width: ${profitAnalysis.profitScore}%"></div>
                     </div>
                     <div style="margin-top: 16px;">
@@ -1859,17 +2078,20 @@
                             You don't have any holdings for this coin yet.
                         </p>
                     `}
-                    
+
                     <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 16px; margin-top: 16px;">
                         <h4 style="margin-bottom: 12px; color: #00d4ff;">➕ Add Transaction</h4>
                         <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;">
-                            <input type="number" class="rp-analyzer-input" id="rp-transaction-quantity" 
-                                   placeholder="Quantity (+buy/-sell)" style="margin-bottom: 0;">
-                            <input type="number" class="rp-analyzer-input" id="rp-transaction-price" 
-                                   placeholder="Price per coin" style="margin-bottom: 0;">
-                            <button class="rp-analyzer-button" onclick="addTransactionToPortfolio()" style="margin-bottom: 0;">
+                            <input type="number" class="rp-analyzer-input rp-transaction-quantity-input"
+                                   placeholder="Quantity (+buy/-sell)" style="margin-bottom: 0;" step="any">
+                            <input type="number" class="rp-analyzer-input rp-transaction-price-input"
+                                   placeholder="Price per coin" style="margin-bottom: 0;" step="any">
+                            <button class="rp-analyzer-button rp-add-transaction-btn" style="margin-bottom: 0;">
                                 ➕ Add
                             </button>
+                        </div>
+                        <div style="margin-top: 8px; font-size: 12px; color: rgba(255,255,255,0.6);">
+                            💡 Use positive numbers for buys, negative for sells
                         </div>
                     </div>
                 </div>
@@ -1943,20 +2165,70 @@
                 </div>
             `;
 
-            // Add transaction handler
-            window.addTransactionToPortfolio = () => {
-                const quantity = document.getElementById('rp-transaction-quantity').value;
-                const price = document.getElementById('rp-transaction-price').value;
+            // Setup add transaction functionality
+            setTimeout(() => {
+                const addButton = document.querySelector('.rp-add-transaction-btn');
+                const quantityInput = document.querySelector('.rp-transaction-quantity-input');
+                const priceInput = document.querySelector('.rp-transaction-price-input');
 
-                if (!quantity || !price) {
-                    showNotification('Please enter both quantity and price', 'error');
-                    return;
+                if (addButton && quantityInput && priceInput) {
+                    const addTransactionHandler = () => {
+                        const quantity = quantityInput.value;
+                        const price = priceInput.value;
+
+                        if (!quantity || !price) {
+                            showNotification('❌ Please enter both quantity and price', 'error');
+                            return;
+                        }
+
+                        if (isNaN(quantity) || isNaN(price)) {
+                            showNotification('❌ Please enter valid numbers', 'error');
+                            return;
+                        }
+
+                        if (parseFloat(price) <= 0) {
+                            showNotification('❌ Price must be greater than 0', 'error');
+                            return;
+                        }
+
+                        try {
+                            addTransaction(symbol, parseFloat(quantity), parseFloat(price));
+
+                            // Visual feedback
+                            addButton.innerHTML = '✅ Added!';
+                            addButton.style.background = 'linear-gradient(135deg, #00ff88, #00d4aa)';
+                            addButton.disabled = true;
+
+                            showNotification(`✅ ${quantity > 0 ? 'Buy' : 'Sell'} transaction added for ${symbol}!`, 'success');
+
+                            // Clear inputs
+                            quantityInput.value = '';
+                            priceInput.value = '';
+
+                            // Reset button and refresh
+                            setTimeout(() => {
+                                addButton.innerHTML = '➕ Add';
+                                addButton.style.background = 'linear-gradient(135deg, #00d4ff, #0096ff)';
+                                addButton.disabled = false;
+                                loadCoinData(symbol);
+                            }, 2000);
+
+                        } catch (error) {
+                            console.error('Error adding transaction:', error);
+                            showNotification('❌ Error adding transaction', 'error');
+                        }
+                    };
+
+                    addButton.addEventListener('click', addTransactionHandler);
+                    
+                    // Enter key support
+                    [quantityInput, priceInput].forEach(input => {
+                        input.addEventListener('keypress', (e) => {
+                            if (e.key === 'Enter') addTransactionHandler();
+                        });
+                    });
                 }
-
-                addTransaction(symbol, quantity, price);
-                showNotification('Transaction added successfully', 'success');
-                setTimeout(() => updateAnalysisTab(), 500);
-            };
+            }, 100);
 
         } catch (error) {
             console.error('Error loading coin data:', error);
@@ -2028,28 +2300,42 @@
                     <p>${message}</p>
                 </div>
                 <div class="rp-modal-actions">
-                    <button class="rp-analyzer-button" style="background: #555;" onclick="document.getElementById('rp-confirm-modal').remove()">Cancel</button>
-                    <button class="rp-analyzer-button rp-delete" onclick="confirmAction()">Confirm</button>
+                    <button class="rp-analyzer-button rp-modal-cancel-btn" style="background: #555;">Cancel</button>
+                    <button class="rp-analyzer-button rp-delete rp-modal-confirm-btn">Confirm</button>
                 </div>
             </div>
         `;
 
         document.body.appendChild(modal);
 
-        window.confirmAction = () => {
-            try {
-                onConfirm();
-                modal.remove();
-            } catch (error) {
-                console.error('Error in confirmation action:', error);
-                showNotification('Error: ' + error.message, 'error');
-                modal.remove();
+        // Setup modal button listeners
+        setTimeout(() => {
+            const cancelBtn = document.querySelector('.rp-modal-cancel-btn');
+            const confirmBtn = document.querySelector('.rp-modal-confirm-btn');
+
+            if (cancelBtn) {
+                cancelBtn.addEventListener('click', () => {
+                    modal.remove();
+                });
             }
-        };
+
+            if (confirmBtn) {
+                confirmBtn.addEventListener('click', () => {
+                    try {
+                        onConfirm();
+                        modal.remove();
+                    } catch (error) {
+                        console.error('Error in confirmation action:', error);
+                        showNotification('Error: ' + error.message, 'error');
+                        modal.remove();
+                    }
+                });
+            }
+        }, 100);
     };
 
     // Export/Import Functions
-    window.exportTransactions = () => {
+    const exportTransactions = () => {
         const portfolio = getPortfolio();
         const dataStr = JSON.stringify(portfolio, null, 2);
         const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
@@ -2063,7 +2349,10 @@
         showNotification('Portfolio exported successfully', 'success');
     };
 
-    window.showImportModal = () => {
+    const showImportModal = () => {
+        const existingModal = document.querySelector('.rp-modal-backdrop');
+        if (existingModal) existingModal.remove();
+
         const modal = document.createElement('div');
         modal.className = 'rp-modal-backdrop';
         modal.innerHTML = `
@@ -2071,42 +2360,61 @@
                 <div class="rp-modal-title">📥 Import Portfolio Data</div>
                 <div class="rp-modal-content">
                     <p>Select a JSON file containing your exported portfolio data:</p>
-                    <input type="file" id="rp-import-file" accept=".json" class="rp-analyzer-input">
+                    <input type="file" class="rp-import-file-input" accept=".json" class="rp-analyzer-input">
                     <p style="color: #ffa500; margin-top: 10px;">⚠️ This will overwrite your current portfolio data!</p>
                 </div>
                 <div class="rp-modal-actions">
-                    <button class="rp-analyzer-button" style="background: #555;" onclick="this.closest('.rp-modal-backdrop').remove()">Cancel</button>
-                    <button class="rp-analyzer-button" onclick="importPortfolioData()">Import</button>
+                    <button class="rp-analyzer-button rp-import-cancel-btn" style="background: #555;">Cancel</button>
+                    <button class="rp-analyzer-button rp-import-confirm-btn">Import</button>
                 </div>
             </div>
         `;
 
         document.body.appendChild(modal);
 
-        window.importPortfolioData = () => {
-            const fileInput = document.getElementById('rp-import-file');
-            if (fileInput.files.length === 0) {
-                showNotification('Please select a file to import', 'error');
-                return;
+        // Setup import modal listeners
+        setTimeout(() => {
+            const cancelBtn = document.querySelector('.rp-import-cancel-btn');
+            const confirmBtn = document.querySelector('.rp-import-confirm-btn');
+            const fileInput = document.querySelector('.rp-import-file-input');
+
+            if (cancelBtn) {
+                cancelBtn.addEventListener('click', () => {
+                    modal.remove();
+                });
             }
 
-            const file = fileInput.files[0];
-            const reader = new FileReader();
+            if (confirmBtn && fileInput) {
+                confirmBtn.addEventListener('click', () => {
+                    if (fileInput.files.length === 0) {
+                        showNotification('Please select a file to import', 'error');
+                        return;
+                    }
 
-            reader.onload = (e) => {
-                try {
-                    const data = JSON.parse(e.target.result);
-                    savePortfolio(data);
-                    showNotification('Portfolio imported successfully', 'success');
-                    modal.remove();
-                    updatePortfolioTab();
-                } catch (error) {
-                    showNotification('Error importing data: Invalid JSON format', 'error');
-                }
-            };
+                    const file = fileInput.files[0];
+                    const reader = new FileReader();
 
-            reader.readAsText(file);
-        };
+                    reader.onload = (e) => {
+                        try {
+                            const data = JSON.parse(e.target.result);
+                            savePortfolio(data);
+                            showNotification('Portfolio imported successfully', 'success');
+                            modal.remove();
+                            
+                            // Update current tab if it's portfolio
+                            const activeTab = document.querySelector('.rp-analyzer-tab.active');
+                            if (activeTab && activeTab.dataset.tab === 'portfolio') {
+                                updatePortfolioTab();
+                            }
+                        } catch (error) {
+                            showNotification('Error importing data: Invalid JSON format', 'error');
+                        }
+                    };
+
+                    reader.readAsText(file);
+                });
+            }
+        }, 100);
     };
 
     // Utility Functions
@@ -2134,6 +2442,16 @@
         return new Date(dateString).toLocaleString();
     };
 
+    const formatDateShort = (dateString) => {
+        const date = new Date(dateString);
+        const day = date.getDate().toString().padStart(2, '0');
+        const month = (date.getMonth() + 1).toString().padStart(2, '0');
+        const year = date.getFullYear();
+        const hours = date.getHours().toString().padStart(2, '0');
+        const minutes = date.getMinutes().toString().padStart(2, '0');
+        return `${day}.${month}.${year} ${hours}:${minutes}`;
+    };
+
     const getCoinFromUrl = () => {
         const url = window.location.href;
         const coinMatch = url.match(/\/coin\/([A-Z0-9]+)/i);
@@ -2150,6 +2468,8 @@
     // ===========================
 
     const init = () => {
+        console.log('🚀 Initializing RugPlay Analyzer Pro v2.0.1 Fixed...');
+        
         addStyles();
 
         if (window.location.hostname.includes('rugplay.com')) {
@@ -2188,6 +2508,8 @@
                     }
                 }
             }).observe(document, {subtree: true, childList: true});
+
+            console.log('✅ RugPlay Analyzer Pro initialized successfully!');
         }
     };
 
@@ -2204,5 +2526,7 @@
             createToggleButton();
         }
     }, 5000);
+
+    console.log('📊 RugPlay Market Analyzer Pro v2.0.1 Fixed - Delete Buttons Working!');
 
 })();
